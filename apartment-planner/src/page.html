@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f5ef">
+<title>Apartment 36 · Interior Planner</title>
+<style>/* STYLES */</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="brand-mark" data-icon="cube"></span><div><h1>Apartment 36</h1><div class="subhead">Interior planner</div></div></div>
+  <div class="header-actions">
+    <a class="studio-link" href="../">Furniture Lab</a>
+    <span class="saved" id="saved"><i></i>Saved locally</span>
+    <details id="project"><summary class="button"><span data-icon="folder"></span> Layout <span data-icon="chevron"></span></summary>
+      <div class="menu">
+        <button id="save-layout">Download layout</button>
+        <button id="open-layout">Open saved layout</button>
+        <button id="export-model">Export 3D model (.glb)</button>
+        <hr>
+        <button id="starter">Restore starter furniture</button>
+        <button id="clear">Clear furniture</button>
+      </div>
+    </details>
+    <input type="file" accept=".json,application/json" id="layout-file" hidden>
+  </div>
+</header>
+<main class="work">
+  <aside class="catalog panel" aria-label="Furniture library">
+    <div class="catalog-intro"><h2>Furniture library</h2><p>Choose a piece to add it to your layout.</p></div>
+    <div class="filters" id="filters" aria-label="Furniture categories"></div>
+    <div class="catalog-list" id="catalog"></div>
+  </aside>
+  <section class="stage" aria-label="Apartment view">
+    <div id="viewport" tabindex="0" aria-label="Interactive model. Drag furniture to move it. Drag empty space to orbit."></div>
+    <div class="stage-head">
+      <div class="view-switch" aria-label="View">
+        <button id="view-3d" aria-pressed="true"><span data-icon="cube"></span>3D view</button>
+        <button id="view-plan" aria-pressed="false"><span data-icon="plan"></span>Floor plan</button>
+      </div>
+      <div class="history">
+        <button id="undo" class="square" title="Undo" aria-label="Undo"><span data-icon="undo"></span></button>
+        <button id="redo" class="square" title="Redo" aria-label="Redo"><span data-icon="redo"></span></button>
+      </div>
+    </div>
+    <div class="room-labels" aria-hidden="true" id="room-labels"></div>
+    <div class="view-tools">
+      <select id="walls" aria-label="Wall display"><option value="cutaway">Cutaway walls</option><option value="full">Full walls</option><option value="low">Low walls</option></select>
+      <div class="zoom"><button class="square" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><button class="square" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button class="square" id="fit" title="Reset view" aria-label="Reset view"><span data-icon="fit"></span></button></div>
+    </div>
+    <div class="scale-note"><b>36 m²</b><span>Approximate scale</span></div>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </section>
+  <aside class="inspector panel" aria-label="Layout and furniture settings">
+    <div class="inspector-head"><h2 id="inspector-title">Your layout</h2><button class="square close" id="deselect" title="Deselect furniture" aria-label="Deselect furniture" hidden>×</button></div>
+    <div id="inspector"></div>
+  </aside>
+</main>
+<footer><span><span data-icon="hand"></span> <span id="view-help">Drag furniture to move · Drag empty space to orbit · Scroll to zoom</span></span><span>Model traced from your floor plan</span></footer>
+<script>/* BUNDLE */</script>
+</body>
+</html>

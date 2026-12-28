@@ -20,6 +20,27 @@ state.type='desk';state.desk={...defaults.desk,matchBase:true};controls();const 
 let visibilitySave=validate(JSON.parse(JSON.stringify(state)));assert.equal(visibilitySave.desk.hideTop,true);$('hideTop').onchange({target:{checked:false}});assert(parts.every(isPartVisible));
 state.desk.boxw=700;state.desk.boxd=450;build();assert.equal($('baseWidthValue').textContent,'700 mm');assert.equal($('baseLengthValue').textContent,'450 mm');
 state.type='shelf';build();$('hideTop').checked=true;assert(parts.filter(p=>p.kind==='wood').every(isPartVisible));
+// Panel dimensions, clearances and support placement at the parameter limits.
+let panelCases=0;
+for(const w of [900,1200,1800])for(const d of [450,600,750])for(const t of [6,18,60])for(const custom of [false,true]){
+ state.type='shelf';state.shelf={...defaults.shelf,w,d,t,wheel:125,matchPanels:!custom,panelw:custom?650:1200,paneld:custom?320:600};build();finite();
+ const a=state.shelf,{PW,PD,PX,PY,notchW,notchD}=shelfPanelDimensions(a),top=parts.find(p=>p.name==='Top deck');
+ assert.deepEqual(top.size,[PW,PD,t]);assert.equal(top.origin[0],PX);assert.equal(top.origin[1],PY);
+ assert.equal(woods.find(p=>p.name==='Lower decks').w,PW);assert.equal(woods.find(p=>p.name==='Lower decks').d,PD);assert.equal(woods.find(p=>p.name==='Lower decks').t,t);
+ const supports=parts.filter(p=>p.name==='Deck depth support');assert.equal(supports.length,a.levels*3);for(const p of supports){assert(p.origin[0]>=PX);assert(p.origin[0]+p.size[0]<=PX+PW);assert(p.origin[2]>=a.wheel+20);}
+ const decks=parts.filter(p=>p.kind==='wood'&&p.name!=='Top deck'),posts=parts.filter(p=>p.name==='Shelf upright');
+ const expectedArea=PW*PD-(notchW&&notchD?4*notchW*notchD:0);
+ assert(Math.abs(decks.reduce((n,p)=>n+p.size[0]*p.size[1]*p.size[2],0)-expectedArea*t*(a.levels-1))<1e-6);
+ for(const panel of decks)for(const post of posts)assert(![0,1,2].every(i=>Math.min(panel.origin[i]+panel.size[i],post.origin[i]+post.size[i])-Math.max(panel.origin[i],post.origin[i])>1e-6),'Panel intersects an upright');
+ const restored=validate(JSON.parse(JSON.stringify(state)));assert.equal(restored.shelf.panelw,PW);assert.equal(restored.shelf.paneld,PD);assert.equal(restored.shelf.t,t);assert.equal(restored.shelf.matchPanels,!custom);panelCases++;
+}
+state.shelf={...defaults.shelf,matchPanels:false,panelw:1000,paneld:500,t:24};build();$('csv').onclick();$('obj').onclick();$('scad').onclick();$('save').onclick();
+assert(exports.csv.includes('1000\",\"500\",\"24'));assert(exports.scad.includes('cube([1000,500,24])'));assert(exports.obj.includes('Top_deck'));assert.equal(JSON.parse(exports.json).shelf.panelw,1000);
+state.shelf.w=900;state.shelf.d=450;build();assert.equal(state.shelf.panelw,900);assert.equal(state.shelf.paneld,450);
+state.shelf={...defaults.shelf,w:1500,d:700};controls();assert.equal(state.shelf.panelw,1500);assert.equal(state.shelf.paneld,700);assert($('controls').innerHTML.includes('Panel width (W)'));assert($('controls').innerHTML.includes('Panel height / thickness (H)'));assert($('controls').innerHTML.includes('Panel depth (D)'));
+$('matchPanels').onchange({target:{checked:false}});assert.equal(state.shelf.matchPanels,false);
+const legacyShelf=validate({type:'shelf',shelf:{w:1500,d:700,t:24}});assert.equal(legacyShelf.shelf.matchPanels,true);
+console.log(panelCases+' shelf-panel dimension, clearance, support, persistence and export cases passed.');
 console.log('Tabletop visibility, saved settings and base width/length outputs passed.');
 console.log(count+' geometry and support-contact cases passed; legacy modes, import and 4 exports verified.');console.log('Default profile reduction: '+((1-directTotal/17688)*100).toFixed(1)+'%');
 `,ctx);

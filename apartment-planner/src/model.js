@@ -12,7 +12,7 @@ const stone = m(0xddd4c5), tile = m(0xbdb6a8), porcelain = m(0xf4f0e9);
 const glass = m(0x9abcb9, {transparent:true, opacity:.23, depthWrite:false, side:T.DoubleSide});
 const chrome = m(0x555b59, {metalness:.54, roughness:.37});
 const unit = new T.BoxGeometry(1,1,1);
-const rounded = new Map(), cylinders = new Map();
+const rounded = new Map(), cylinders = new Map(), arcs = new Map(), surfaceMaps = new Map();
 const planterShape = new T.CylinderGeometry(.145,.101,.245,28);
 const leafShape = new T.SphereGeometry(1,16,10);
 
@@ -56,6 +56,26 @@ function cyl(parent,name,x,y,z,r,h,material,ratio=1) {
   mesh.castShadow=true; mesh.receiveShadow=true; parent.add(mesh);
   return mesh;
 }
+function arcWall(parent,name,outerR,innerR,height,startAngle,endAngle,yBottom,material) {
+  const key = [outerR,innerR,height,startAngle,endAngle].join(',');
+  if (!arcs.has(key)) {
+    const s = new T.Shape();
+    s.absarc(0,0,outerR,startAngle,endAngle,false);
+    s.absarc(0,0,innerR,endAngle,startAngle,true);
+    s.closePath();
+    const g = new T.ExtrudeGeometry(s,{depth:height,bevelEnabled:true,bevelThickness:.014,bevelSize:.012,bevelSegments:2,curveSegments:24});
+    g.rotateX(-Math.PI/2);
+    g.computeBoundingBox();
+    const size = g.boundingBox.getSize(new T.Vector3());
+    g.translate(0,-g.boundingBox.min.y,0);
+    g.scale(1,height/size.y,1);
+    arcs.set(key,g);
+  }
+  const mesh = new T.Mesh(arcs.get(key),material);
+  mesh.name=name; mesh.position.y=yBottom;
+  mesh.castShadow=true; mesh.receiveShadow=true; parent.add(mesh);
+  return mesh;
+}
 
 function floorTexture() {
   const c = document.createElement('canvas');
@@ -76,6 +96,58 @@ function floorTexture() {
   }
   ctx.putImageData(pixels,0,0);
   const map=new T.CanvasTexture(c); map.colorSpace=T.SRGBColorSpace; map.anisotropy=8;
+  return map;
+}
+
+function surfaceTexture(kind) {
+  if (!kind || typeof document === 'undefined') return null;
+  if (surfaceMaps.has(kind)) return surfaceMaps.get(kind);
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d'), pixels = ctx.createImageData(c.width, c.height);
+  const hash = (a, b) => (((Math.imul(a, 374761393) ^ Math.imul(b, 668265263)) >>> 0) % 997) / 997;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    let v = 240;
+    if (kind === 'fabric') {
+      const warp = Math.sin(x * .85) * 7;
+      const weft = Math.sin(y * .85) * 7;
+      const weave = ((x >> 1) + (y >> 1)) % 2 ? 3 : -3;
+      v = 236 + warp * .55 + weft * .55 + weave + (hash(x, y) - .5) * 10;
+    } else if (kind === 'boucle') {
+      const n1 = Math.sin(x * .38 + Math.sin(y * .21) * 1.4) * Math.cos(y * .42 + Math.sin(x * .19) * 1.2) * 11;
+      const n2 = (hash(x >> 1, y >> 1) - .5) * 18;
+      const n3 = (hash(x, y) - .5) * 8;
+      v = 234 + n1 + n2 + n3;
+    } else if (kind === 'leather') {
+      const cell = (hash(x >> 2, y >> 2) - .5) * 10;
+      const grain = Math.sin(x * .62 + Math.sin(y * .45)) * Math.sin(y * .58) * 5;
+      const fine = (hash(x, y) - .5) * 6;
+      v = 240 + cell + grain + fine;
+    } else if (kind === 'wood') {
+      const ring = Math.sin(y * .55 + Math.sin(x * .06) * 2.2) * 10;
+      const fiber = Math.sin(y * 1.9 + x * .04) * 3.5;
+      const streak = (hash(x >> 3, y) - .5) * 10;
+      v = 236 + ring + fiber + streak;
+    } else if (kind === 'metal') {
+      const brush = (hash(x >> 5, y) - .5) * 16 + Math.sin(y * 1.7) * 4;
+      const fine = (hash(x >> 2, y) - .5) * 6;
+      v = 238 + brush + fine;
+    } else if (kind === 'stone') {
+      const vein = Math.sin((x + y * 1.4) * .045 + Math.sin(x * .03) * 2.5) * 9;
+      const speck = (hash(x, y) - .5) * 12 + (hash(x >> 1, y >> 1) - .5) * 8;
+      v = 238 + vein + speck;
+    }
+    const g = Math.max(212, Math.min(253, Math.round(v)));
+    const p = 4 * (y * c.width + x);
+    pixels.data[p] = g; pixels.data[p + 1] = g; pixels.data[p + 2] = g; pixels.data[p + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const map = new T.CanvasTexture(c);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.repeat.set(2, 2);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  surfaceMaps.set(kind, map);
   return map;
 }
 
@@ -206,19 +278,36 @@ export function architecture() {
   return {shell,wallMeshes,glazing,leaves,headers,swings};
 }
 
+export const materials = {
+  fabric: {name:'Woven fabric', roughness:.92, metalness:0, map:'fabric'},
+  boucle: {name:'Bouclé', roughness:.96, metalness:0, map:'boucle'},
+  leather: {name:'Leather', roughness:.42, metalness:.05, map:'leather'},
+  wood: {name:'Wood grain', roughness:.68, metalness:0, map:'wood'},
+  matte: {name:'Matte finish', roughness:.72, metalness:.02, map:null},
+  metal: {name:'Brushed metal', roughness:.34, metalness:.72, map:'metal'},
+  stone: {name:'Stone', roughness:.48, metalness:.04, map:'stone'},
+};
+
 export const catalog = {
-  sofa: {name:'Sofa', category:'Living', size:[1.85,.85,.84], color:'#a6aa91', icon:'sofa'},
-  chair: {name:'Armchair', category:'Living', size:[.72,.83,.76], color:'#c99574', icon:'chair'},
-  coffee: {name:'Coffee table', category:'Living', size:[.77,.36,.55], color:'#97694d', icon:'table'},
-  rug: {name:'Rug', category:'Living', size:[1.65,.025,1.22], color:'#e5d9bf', icon:'rug'},
-  console: {name:'Media console', category:'Living', size:[1.20,.53,.32], color:'#ad7b54', icon:'console'},
-  bed: {name:'Queen bed', category:'Bedroom', size:[1.60,.92,2.08], color:'#b38b75', icon:'bed'},
-  night: {name:'Nightstand', category:'Bedroom', size:[.40,.51,.39], color:'#ba916b', icon:'console'},
-  wardrobe: {name:'Wardrobe', category:'Bedroom', size:[1.00,2.12,.58], color:'#d4c2aa', icon:'wardrobe'},
-  desk: {name:'Desk', category:'Work & dining', size:[1.05,.75,.48], color:'#ab805f', icon:'table'},
-  dining: {name:'Dining table', category:'Work & dining', size:[.80,.74,.80], color:'#c59b6c', icon:'round'},
-  stool: {name:'Dining chair', category:'Work & dining', size:[.44,.79,.47], color:'#aa7d5b', icon:'chair'},
-  plant: {name:'Potted plant', category:'Accents', size:[.42,.84,.42], color:'#768a5e', icon:'plant'},
+  sofa: {name:'Sofa', category:'Living', size:[1.85,.85,.84], color:'#a6aa91', icon:'sofa', material:'fabric'},
+  lsofa: {name:'L-shaped sofa', category:'Living', size:[2.20,.82,1.48], color:'#8f9789', icon:'lsofa', material:'fabric'},
+  modularsofa: {name:'Modular sofa', category:'Living', size:[1.96,.76,.92], color:'#c8baa4', icon:'modular', material:'boucle'},
+  chair: {name:'Armchair', category:'Living', size:[.72,.83,.76], color:'#c99574', icon:'chair', material:'fabric'},
+  lounge: {name:'Lounge chair', category:'Living', size:[.78,.76,.84], color:'#b88462', icon:'lounge', material:'leather'},
+  accentchair: {name:'Swivel lounge', category:'Living', size:[.80,.78,.78], color:'#7f8d7b', icon:'swivel', material:'boucle'},
+  coffee: {name:'Coffee table', category:'Living', size:[.77,.36,.55], color:'#97694d', icon:'table', material:'wood'},
+  rug: {name:'Rug', category:'Living', size:[1.65,.025,1.22], color:'#e5d9bf', icon:'rug', material:'fabric'},
+  console: {name:'Media console', category:'Living', size:[1.20,.53,.32], color:'#ad7b54', icon:'console', material:'wood'},
+  shelf: {name:'Shelf', category:'Storage', size:[.90,1.50,.36], color:'#b78e66', icon:'shelf', material:'wood'},
+  bookshelf: {name:'Bookshelf', category:'Storage', size:[.84,1.92,.32], color:'#9e7351', icon:'bookshelf', material:'wood'},
+  shoecabinet: {name:'Shoe cabinet', category:'Storage', size:[.72,.92,.26], color:'#d8ccba', icon:'shoe', material:'matte'},
+  bed: {name:'Queen bed', category:'Bedroom', size:[1.60,.92,2.08], color:'#b38b75', icon:'bed', material:'fabric'},
+  night: {name:'Nightstand', category:'Bedroom', size:[.40,.51,.39], color:'#ba916b', icon:'console', material:'wood'},
+  wardrobe: {name:'Wardrobe', category:'Bedroom', size:[1.00,2.12,.58], color:'#d4c2aa', icon:'wardrobe', material:'matte'},
+  desk: {name:'Desk', category:'Work & dining', size:[1.05,.75,.48], color:'#ab805f', icon:'table', material:'wood'},
+  dining: {name:'Dining table', category:'Work & dining', size:[.80,.74,.80], color:'#c59b6c', icon:'round', material:'wood'},
+  stool: {name:'Dining chair', category:'Work & dining', size:[.44,.79,.47], color:'#aa7d5b', icon:'chair', material:'wood'},
+  plant: {name:'Potted plant', category:'Accents', size:[.42,.84,.42], color:'#768a5e', icon:'plant', material:'matte'},
 };
 export const initial = [
   ['sofa',429,338,-90], ['coffee',514,337,90], ['rug',505,339,90],
@@ -228,17 +317,21 @@ export const initial = [
 
 export function newItem(type,id,x=0,z=0,rotation=0) {
   const def=catalog[type];
-  return {id,type,name:def.name,x,z,rotation,size:[...def.size],color:def.color};
+  return {id,type,name:def.name,x,z,rotation,size:[...def.size],color:def.color,material:def.material};
 }
 
 export function furnishing(item) {
   const def=catalog[item.type], parent=new T.Group();
   parent.name=item.name;
   parent.userData.furnitureId=item.id;
-  const materials=[];
-  const owned=color=>{const material=m(color);materials.push(material);return material};
-  parent.userData.dispose=()=>materials.forEach(material=>material.dispose());
-  const paint=owned(item.color), textile=owned(0xede4d2), trim=owned(0x35332e), white=owned(0xf6f0e6);
+  const ownedMaterials=[];
+  const owned=(color,options={})=>{const material=m(color,options);ownedMaterials.push(material);return material};
+  parent.userData.dispose=()=>ownedMaterials.forEach(material=>material.dispose());
+  const matKey=Object.hasOwn(materials,item.material)?item.material:def.material;
+  const spec=materials[matKey];
+  const map=surfaceTexture(spec.map);
+  const paint=owned(item.color,{roughness:spec.roughness,metalness:spec.metalness,...(map?{map}:{})});
+  const textile=owned(0xede4d2), trim=owned(0x35332e), white=owned(0xf6f0e6);
   const b=(name,x,y,z,w,h,d,mat=paint,r=.04)=>soft(parent,name,x,y,z,w,h,d,mat,r);
   const legs=(w,d,y,r=.031,material=trim)=> {
     for(const signX of [-1,1]) for(const signZ of [-1,1])
@@ -258,6 +351,122 @@ export function furnishing(item) {
         b('Back cushion',place,.609,-d*.282,(w-.346)/count,.39,.18,paint,.065).rotation.x=.10;
       }
       if (count===2) b('Throw pillow',-.62,.58,-.138,.31,.29,.13,textile,.08).rotation.z=.24;
+      break;
+    }
+    case 'lsofa': {
+      const [w,h,d]=def.size, dMain=.86, wChaise=.84, zMain=-d/2+dMain/2;
+      for(const [lx,lz] of [
+        [-(w/2-.12),-d/2+.10],[w/2-.12,-d/2+.10],
+        [-(w/2-.12),zMain+dMain/2-.10],[w/2-.12,zMain+dMain/2-.10],
+        [w/2-wChaise+.10,d/2-.10],[w/2-.10,d/2-.10],
+      ]) cyl(parent,'Leg',lx,.05,lz,.022,.10,darkOak);
+      b('Sofa base',0,.21,zMain,w,.22,dMain,paint,.04);
+      const chaiseExtD=d-dMain;
+      b('Chaise base',w/2-wChaise/2,.21,d/2-chaiseExtD/2-.02,wChaise,.22,chaiseExtD+.04,paint,.04);
+      b('Backrest',0,.55,-d/2+.10,w,.48,.20,paint,.075);
+      b('Left armrest',-w/2+.08,.43,zMain+.02,.16,.30,dMain-.05,paint,.065);
+      b('Right armrest',w/2-.08,.43,zMain+.08,.16,.30,dMain+.08,paint,.065);
+      const seatSpan=w-.16-wChaise;
+      for(let i=0;i<2;i++) {
+        const px=-w/2+.16+(i+.5)*seatSpan/2;
+        b('Seat cushion',px,.365,zMain+.07,seatSpan/2-.015,.13,dMain-.22,paint,.06);
+      }
+      b('Chaise cushion',w/2-.16-(wChaise-.16)/2,.365,.08,wChaise-.17,.13,d-.24,paint,.06);
+      for(let i=0;i<3;i++) {
+        const px=((i+.5)/3-.5)*(w-.34);
+        b('Back cushion',px,.575,-d/2+.24,(w-.34)/3-.02,.38,.17,paint,.06).rotation.x=.10;
+      }
+      b('Throw pillow',-w/2+.30,.55,zMain-.06,.30,.28,.12,textile,.07).rotation.z=.22;
+      b('Accent pillow',w/2-.30,.55,zMain-.06,.30,.28,.12,owned(0xc99574),.07).rotation.z=-.20;
+      break;
+    }
+    case 'modularsofa': {
+      const [w,h,d]=def.size;
+      b('Plinth',0,.03,0,w-.10,.06,d-.10,trim,.015);
+      b('Modular base',0,.17,0,w,.22,d,paint,.065);
+      for(const s of [-1,1]) b('Wide armrest',s*(w/2-.12),.38,.02,.24,.28,d-.06,paint,.09);
+      b('Low backrest',0,.51,-d/2+.125,w,.46,.25,paint,.095);
+      const innerW=w-.49;
+      for(let i=0;i<3;i++) {
+        const px=((i+.5)/3-.5)*innerW;
+        b('Seat cushion',px,.33,.08,innerW/3-.012,.14,d*.66,paint,.07);
+        b('Back cushion',px,.52,-d*.25,innerW/3-.015,.33,.19,paint,.075).rotation.x=.14;
+      }
+      b('Throw pillow',-w/2+.36,.49,-d*.10,.28,.26,.12,textile,.07).rotation.z=.20;
+      b('Accent pillow',w/2-.36,.49,-d*.10,.28,.26,.12,owned(0x8c7662),.07).rotation.z=-.18;
+      break;
+    }
+    case 'lounge': {
+      const [w,h,d]=def.size;
+      for(const s of [-1,1]) {
+        const sx=s*(w/2-.032);
+        b('Front leg',sx,.27,d*.31,.038,.54,.042,oak,.01).rotation.x=-.08;
+        b('Rear leg',sx,.25,-d*.32,.038,.50,.042,oak,.01).rotation.x=.14;
+        b('Wood arm',sx,.53,0,.054,.034,d*.74,oak,.014);
+        b('Side rail',sx,.24,0,.032,.040,d*.64,oak,.01).rotation.x=.10;
+      }
+      b('Front rail',0,.27,d*.22,w-.10,.034,.038,darkOak,.008);
+      b('Rear rail',0,.21,-d*.22,w-.10,.034,.038,darkOak,.008);
+      b('Lounge seat',0,.33,.05,w-.12,.13,d*.60,paint,.055).rotation.x=-.10;
+      b('Lounge back',0,.55,-d*.23,w-.13,.40,.13,paint,.055).rotation.x=-.26;
+      b('Lumbar pillow',0,.45,-d*.12,w-.30,.15,.09,textile,.04).rotation.x=-.20;
+      break;
+    }
+    case 'accentchair': {
+      cyl(parent,'Swivel foot',0,.018,0,.26,.036,trim);
+      cyl(parent,'Swivel stem',0,.11,0,.04,.18,chrome);
+      cyl(parent,'Barrel base',0,.24,.01,.36,.14,paint,.96);
+      cyl(parent,'Seat cushion',0,.355,.02,.34,.10,paint,.95);
+      arcWall(parent,'Curved backrest',.395,.285,.56,-.15*Math.PI,1.15*Math.PI,.21,paint);
+      b('Accent pillow',0,.50,-.14,.34,.26,.11,textile,.055).rotation.x=-.14;
+      break;
+    }
+    case 'shelf': {
+      const [w,h,d]=def.size;
+      for(const sx of [-1,1]) for(const sz of [-1,1])
+        b('Upright',sx*(w/2-.015),h/2,sz*(d/2-.015),.024,h,.024,trim,.005);
+      for(const sx of [-1,1]) for(const y of [.06,h-.03])
+        b('Side rail',sx*(w/2-.015),y,0,.016,.018,d-.03,trim,.004);
+      b('Back brace',0,h*.55,-d/2+.015,w-.03,.018,.014,trim,.003);
+      for(const y of [.14,.57,1.00,1.44])
+        b('Shelf deck',0,y,0,w-.018,.028,d-.018,paint,.007);
+      break;
+    }
+    case 'bookshelf': {
+      const [w,h,d]=def.size, t=.026, plinth=.08;
+      b('Plinth',0,plinth/2,-.01,w-.01,plinth,d-.02,paint,.006);
+      for(const sx of [-1,1]) b('Side panel',sx*(w/2-t/2),h/2,0,t,h,d,paint,.007);
+      b('Back panel',0,(h+plinth)/2,-d/2+.01,w-t*1.5,h-plinth-.02,.018,paint,.003);
+      b('Top cap',0,h-t/2,0,w,t,d,paint,.007);
+      const shelfYs=[.093,.46,.82,1.18,1.54];
+      for(const y of shelfYs) b('Bookcase shelf',0,y,.006,w-2*t,.022,d-.026,paint,.005);
+      const bookMats=[owned(0x6f7f6d),owned(0xb58668),owned(0x637380),textile,owned(0x8c564b)];
+      const rows=[
+        [shelfYs[1],-.33,[ [.036,.23,0],[.032,.20,1],[.040,.25,2],[.030,.21,3],[.034,.22,4],[.038,.24,0],[.028,.19,2] ]],
+        [shelfYs[2],-.10,[ [.034,.22,2],[.042,.24,3],[.030,.20,0],[.036,.23,4],[.032,.21,1],[.038,.22,2] ]],
+        [shelfYs[3],-.32,[ [.038,.24,4],[.032,.21,3],[.028,.19,0],[.040,.23,1],[.034,.22,2] ]],
+      ];
+      rows.forEach(([sy,startX,specs],ri)=>{
+        let cursorX=startX;
+        specs.forEach(([bw,bh,mi],bi)=>{
+          const mesh=b('Book',cursorX+bw/2,sy+.011+bh/2,.01,bw,bh,d*.60,bookMats[mi],.004);
+          if(ri===2&&bi===specs.length-1) {mesh.position.x+=.028;mesh.rotation.z=-.20;}
+          cursorX+=bw+.006;
+        });
+      });
+      break;
+    }
+    case 'shoecabinet': {
+      const [w,h,d]=def.size, base=.11, topT=.024, bodyH=h-base-topT;
+      legs(w*.40,d*.34,base,.016,darkOak);
+      b('Shoe cabinet body',0,base+bodyH/2,-.008,w,bodyH,d-.024,paint,.012);
+      b('Top tray',0,h-topT/2,0,w,topT,d,oak,.008);
+      const fh=bodyH/2-.018;
+      for(let i=0;i<2;i++) {
+        const y=base+(i+.5)*bodyH/2;
+        b('Tilt drawer',0,y,d/2-.012,w-.024,fh,.022,paint,.007);
+        b('Drawer handle',0,y+fh*.34,d/2+.004,.13,.012,.016,trim,.004);
+      }
       break;
     }
     case 'bed':

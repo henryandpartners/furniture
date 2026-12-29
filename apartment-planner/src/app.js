@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
-import {architecture, furnishing, furnitureTransform, catalog, initial, newItem, width, depth, X, Z} from './model.js';
+import {architecture, furnishing, furnitureTransform, catalog, materials, initial, newItem, width, depth, X, Z} from './model.js';
 
 const icons={
   cube:'M12 2 3.4 7v10l8.6 5 8.6-5V7L12 2ZM3.4 7 12 12l8.6-5M12 12v10M7.7 4.5l8.6 5',
@@ -21,11 +21,22 @@ const icons={
   wardrobe:'M5 3h14v17H5zM7 20v2m10-2v2M12 3v17m-2-9v3m4-3v3',
   round:'M3 9a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm9 3v8m-5 0h10',
   plant:'M7 14h10l-1 7H8l-1-7Zm5 0V8M12 10C6 10 5 7 5 4c4 0 7 2 7 6Zm0 1c0-4 3-6 7-6 0 4-3 6-7 6Z',
+  shelf:'M5 3v18M19 3v18M5 6h14M5 11h14M5 16h14M5 20h14',
+  bookshelf:'M4 3h16v18H4zM4 9h16M4 15h16M8 5v4m3-4v4m4-4 1 4M7 11v4m3-4v4',
+  shoe:'M4 5h16v13H4zM6 18v3m12-3v3M4 11.5h16M10 8h4m-4 6.5h4',
+  lounge:'M6 5l3 10h10M8 15l-2 5m11-5 2 5M10 11h7',
+  swivel:'M6 12V8a6 6 0 0 1 12 0v4M5 12h14v2a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-2Zm7 5v4m-4 0h8',
+  lsofa:'M3 6h18v6h-7v7H3V6Zm0 6h11m0-6v6',
+  modular:'M3 10c0-2 1-3 3-3h12c2 0 3 1 3 3v8H3v-8Zm4-3v7m5-7v7m5-7v7M3 14h18',
 };
 const icon=(name,size=15)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
 const $=id=>document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 
+const swatches=[
+  ['Sage','#8f9789'],['Sand','#d8ccba'],['Warm oak','#b78e66'],['Walnut','#8a6246'],
+  ['Terracotta','#b87654'],['Slate','#6d7d8a'],['Cream','#ebe4d6'],['Charcoal','#3c3f3e'],
+];
 const storageKey='apartment-36-layout-v1';
 const clone=data=>JSON.parse(JSON.stringify(data));
 const cleanAngle=n=>((Math.round(n)%360)+360)%360;
@@ -42,9 +53,10 @@ function readLayout(data) {
         typeof item.name!=='string' || ![item.x,item.z,item.rotation].every(Number.isFinite) ||
         Math.abs(item.x)>12 || Math.abs(item.z)>12 ||
         !Array.isArray(item.size) || item.size.length!==3 || !item.size.every(n=>Number.isFinite(n)&&n>=.01&&n<=6) ||
-        typeof item.color!=='string' || !/^#[0-9a-f]{6}$/i.test(item.color)) throw Error('The layout contains invalid furniture data.');
+        typeof item.color!=='string' || !/^#[0-9a-f]{6}$/i.test(item.color) ||
+        (item.material!==undefined && (typeof item.material!=='string' || !Object.hasOwn(materials,item.material)))) throw Error('The layout contains invalid furniture data.');
     ids.add(item.id);
-    return {...newItem(item.type,item.id,item.x,item.z,cleanAngle(item.rotation)),name:item.name.slice(0,60)||catalog[item.type].name,size:item.size,color:item.color};
+    return {...newItem(item.type,item.id,item.x,item.z,cleanAngle(item.rotation)),name:item.name.slice(0,60)||catalog[item.type].name,size:item.size,color:item.color,material:item.material??catalog[item.type].material};
   });
 }
 try {
@@ -180,18 +192,19 @@ function updateOutline() {
   selectOutline.rotation.y=T.MathUtils.degToRad(-item.rotation);
   selectOutline.scale.set(item.size[0]+.09,1,item.size[2]+.09);
 }
+const appearance=item=>`${item.type}|${item.color}|${item.material||catalog[item.type].material}`;
 function rebuild(){
   const active=new Map(items.map(item=>[item.id,item]));
   for(const [id,group] of groups) {
     const item=active.get(id);
-    if (!item||group.userData.appearance!==item.type+item.color) {
+    if (!item||group.userData.appearance!==appearance(item)) {
       group.removeFromParent();group.userData.dispose();groups.delete(id);
     }
   }
   for(const item of items) {
     let group=groups.get(item.id);
     if (!group) {
-      group=furnishing(item);group.userData.appearance=item.type+item.color;
+      group=furnishing(item);group.userData.appearance=appearance(item);
       groups.set(item.id,group);furnitureRoot.add(group);
     }
     furnitureTransform(group,item);
@@ -280,7 +293,7 @@ function suggest(item,points) {
 }
 function add(type){
   const item=newItem(type,globalThis.crypto?.randomUUID?.() ?? String(Date.now()+Math.random()));
-  if (['sofa','desk'].includes(type)) item.rotation=270;
+  if (['sofa','lsofa','modularsofa','desk'].includes(type)) item.rotation=270;
   change(()=>{
     const points=[[X(537),Z(443)],[X(504),Z(234)],[X(720),Z(528)],[X(497),Z(616)],[X(798),Z(170)]];
     for(let z=-2;z<=2.25;z+=.35)for(let x=-2;x<=2;x+=.35)points.push([x,z]);
@@ -342,7 +355,7 @@ function renderInspector(){
   panel.replaceChildren();
   if(!item) {
     const tip=document.createElement('p');tip.className='tip';
-    tip.textContent=items.length?'Select a piece to edit its dimensions, angle, or color.':'Add furniture from the library to begin.';
+    tip.textContent=items.length?'Select a piece to edit its dimensions, angle, color, or material.':'Add furniture from the library to begin.';
     panel.append(tip);
     const list=document.createElement('ul');list.className='furniture-list';
     for(const piece of items) {
@@ -363,7 +376,28 @@ function renderInspector(){
     {type:'number',name:label,min:'.01',max:'6',step:'.01'}));
   field(panel,'Rotation (°)',cleanAngle(item.rotation),v=>change(()=>{item.rotation=cleanAngle(v);position(item,item.x,item.z,false)}),
     {type:'number',name:'rotation',step:'1'});
+  const matWrap=document.createElement('label');matWrap.className='field';matWrap.textContent='Material';
+  const matSelect=document.createElement('select');matSelect.name='material';
+  for(const [key,spec] of Object.entries(materials)) {
+    const option=document.createElement('option');option.value=key;option.textContent=spec.name;
+    matSelect.append(option);
+  }
+  matSelect.value=item.material||catalog[item.type].material;
+  matSelect.onchange=()=>{
+    const next=matSelect.value;
+    change(()=>{item.material=next});
+    $('inspector').querySelector('select[name="material"]')?.focus({preventScroll:true});
+  };
+  matWrap.append(matSelect);panel.append(matWrap);
   field(panel,'Color',item.color,v=>change(()=>{item.color=v}),{type:'color',name:'color'});
+  const swatchRow=document.createElement('div');swatchRow.className='swatches';swatchRow.setAttribute('aria-label','Color swatches');
+  for(const [label,hex] of swatches) {
+    const b=document.createElement('button');b.type='button';b.style.background=hex;b.title=label;b.setAttribute('aria-label',`${label} (${hex})`);
+    b.setAttribute('aria-pressed',String(item.color.toLowerCase()===hex.toLowerCase()));
+    b.onclick=()=>change(()=>{item.color=hex});
+    swatchRow.append(b);
+  }
+  panel.append(swatchRow);
   const warning=document.createElement('p');warning.className='warning';warning.textContent=fitWarning(item);warning.hidden=!warning.textContent;panel.append(warning);
   const actions=document.createElement('div');actions.className='edit-actions';
   for(const [label,fn] of [['Rotate 15°',()=>rotate()],['Duplicate',duplicate],['Remove',remove]]) {
